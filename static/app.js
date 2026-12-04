@@ -117,6 +117,8 @@ function applyState(s) {
     return;
   }
   showScreen('game');
+  renderDraw();
+  renderCaptain();
   ensureBoard().then(() => {
     if (state !== s) return;
     syncTokens(prev, s);
@@ -137,12 +139,33 @@ function renderLobby() {
   $('#lobby-code').textContent = state.code;
   $('#lobby-url').textContent = location.host;
   $('#lobby-count').textContent = state.player_count;
-  const sizes = splitSizes(state.player_count);
-  $('#lobby-split').textContent = sizes.length ? `Başlayınca ${sizes.length} takım: ${sizes.join(', ')} kişi (rastgele kura)` : '';
+  $('#lobby-split').textContent = '';
   $('#lobby-players').innerHTML = state.players.map((p) =>
     `<li class="${p === state.host ? 'host' : ''}">${esc(p)}${p === state.host ? ' ★' : ''}${p === state.me.name ? ' (sen)' : ''}</li>`).join('');
   $('#btn-start').hidden = !state.me.is_host;
   $('#lobby-wait').hidden = state.me.is_host;
+  renderTeamPicker();
+}
+
+function splitInto(n, k) {
+  if (n <= 0 || k <= 0) return [];
+  k = Math.min(k, n);
+  const base = Math.floor(n / k), extra = n % k;
+  return Array.from({ length: k }, (_, i) => base + (i < extra ? 1 : 0));
+}
+
+const TEAM_COLORS = ['#19b5a5', '#ef5a4c', '#f2b51f', '#4caf50', '#8e63d2', '#f08a24', '#2f7fe0', '#e8579a', '#9a6a43', '#3a4fa8', '#7f9a2e', '#6f7f8c'];
+
+function renderTeamPicker() {
+  const n = state.player_count, k = state.team_count, host = state.me.is_host;
+  $('#tp-count').textContent = k;
+  $('#tp-minus').hidden = $('#tp-plus').hidden = !host;
+  $('#tp-minus').disabled = busy || k <= 1;
+  $('#tp-plus').disabled = busy || k >= state.max_teams;
+  $('.tp-label').textContent = host ? 'Kaç takım olsun?' : 'Oda sahibinin seçtiği takım sayısı';
+  const sizes = splitInto(n, k);
+  $('#tp-preview').innerHTML = sizes.map((sz, i) => `<span class="tpc" style="background:${TEAM_COLORS[i]}">Takım ${i + 1}: ${sz} kişi</span>`).join('') +
+    `<div class="tp-note" style="width:100%">${n} oyuncu ÷ ${k} takım = ${sizes.length ? (sizes[0] === sizes[sizes.length - 1] ? `herkes ${sizes[0]} kişilik` : `${Math.floor(n / k)} kişilik takımlar, ${n % k} takıma 1 kişi fazla`) : ''}. Takımlar oyun başlarken kurayla, kaptanlar takım içi oylamayla seçilir.</div>`;
 }
 
 /* ================================================================ harita çizimi */
@@ -465,7 +488,15 @@ function resetBoardRuntime() {
   tokens = {}; disp = {}; lastAnimSeq = 0; lastDiceSeq = 0; boardReady = false;
 }
 
-const FORMATION = [[4, 10], [-25, -2], [27, 0], [-17, 18]];   // kaptan + 3 küçük
+const FORMATION4 = [[4, 10], [-25, -2], [27, 0], [-17, 18]];   // kaptan + 3 küçük
+const MAX_CHARS = 9;           // tahtada en fazla kaptan + 8 küçük karakter
+function formation(i, n) {
+  if (n <= 4) return FORMATION4[i];
+  if (i === 0) return [4, 12];
+  const m = Math.min(n, MAX_CHARS) - 1, k = i - 1;
+  const a = Math.PI * (1.05 + 0.9 * (k + 0.5) / m);
+  return [4 + Math.cos(a) * 36, 6 + Math.sin(a) * 22];
+}
 
 function buildTokens(s) {
   layers.tokens.innerHTML = ''; layers.shadows.innerHTML = '';
@@ -475,11 +506,11 @@ function buildTokens(s) {
     const sg = svg('g', null, layers.shadows);
     const ring = svg('ellipse', { class: 'active-ring', rx: 30, ry: 11, fill: 'none', stroke: '#ffe066', 'stroke-width': 4 }, sg);
     const chars = [];
-    for (let i = 0; i < t.size; i++) {
+    for (let i = 0; i < Math.min(t.size, MAX_CHARS); i++) {
       const captain = i === 0;
       const sh = svg('ellipse', { rx: captain ? 17 : 11, ry: captain ? 6 : 4, fill: 'rgba(0,30,30,.35)' }, sg);
       const c = makeChar(g, t.color, captain, t.num);
-      chars.push(Object.assign(c, { shadow: sh, scale: captain ? 1.2 : 0.72, lastK: -1, x: 0, y: 0 }));
+      chars.push(Object.assign(c, { shadow: sh, scale: captain ? 1.2 : (t.size > 4 ? 0.6 : 0.72), lastK: -1, x: 0, y: 0, f0: formation(i, t.size) }));
     }
     // kaptan en önde çizilsin
     g.appendChild(chars[0].outer);
@@ -566,8 +597,8 @@ function frame() {
             hgt = Math.sin(Math.PI * f) * JUMP_H * (a.kind === 'bridge' ? 2 : 1);
           }
         }
-        placeChar(c, p.x + FORMATION[i][0], p.y + FORMATION[i][1], hgt, d.face, 1);
-        if (i === 0) { capX = p.x + FORMATION[0][0]; capY = p.y + FORMATION[0][1]; }
+        placeChar(c, p.x + c.f0[0], p.y + c.f0[1], hgt, d.face, 1);
+        if (i === 0) { capX = p.x + c.f0[0]; capY = p.y + c.f0[1]; }
       });
       if (done) {
         d.node = a.path[a.path.length - 1];
@@ -579,11 +610,12 @@ function frame() {
     } else {
       const p = node(d.node);
       tok.chars.forEach((c, i) => {
-        placeChar(c, p.x + slot[0] + FORMATION[i][0] * fs, p.y + slot[1] + FORMATION[i][1] * fs, 0, d.face, fs);
+        placeChar(c, p.x + slot[0] + c.f0[0] * fs, p.y + slot[1] + c.f0[1] * fs, 0, d.face, fs);
       });
-      capX = p.x + slot[0] + FORMATION[0][0] * fs; capY = p.y + slot[1] + FORMATION[0][1] * fs;
+      const f0 = tok.chars[0].f0;
+      capX = p.x + slot[0] + f0[0] * fs; capY = p.y + slot[1] + f0[1] * fs;
     }
-    const active = state.turn.team === t.id && state.phase !== 'finished';
+    const active = state.turn.team === t.id && !['finished', 'draw', 'captain_vote'].includes(state.phase);
     tok.ring.setAttribute('cx', capX); tok.ring.setAttribute('cy', capY);
     tok.ring.style.display = active ? '' : 'none';
     tok.ring.setAttribute('stroke', active ? '#ffe066' : 'none');
@@ -609,7 +641,7 @@ function placeChar(c, x, y, hgt, face, fs) {
 function land(c, i, p, team) {
   if (c.body.animate) c.body.animate([{ transform: 'scale(1.18,0.8)' }, { transform: 'scale(0.95,1.06)' }, { transform: 'scale(1,1)' }], { duration: 170, easing: 'ease-out' });
   if (i === 0) {
-    const ring = svg('ellipse', { class: 'splash', cx: p.x + FORMATION[0][0], cy: p.y + FORMATION[0][1] + 2, rx: 14, ry: 5, fill: 'none', stroke: '#e9fbff', 'stroke-width': 3 }, layers.fx);
+    const ring = svg('ellipse', { class: 'splash', cx: p.x + c.f0[0], cy: p.y + c.f0[1] + 2, rx: 14, ry: 5, fill: 'none', stroke: '#e9fbff', 'stroke-width': 3 }, layers.fx);
     if (ring.animate) {
       const an = ring.animate([{ transform: 'scale(.6)', opacity: 0.9 }, { transform: 'scale(2.2)', opacity: 0 }], { duration: 380, easing: 'ease-out' });
       ring.style.transformBox = 'fill-box'; ring.style.transformOrigin = 'center';
@@ -728,8 +760,8 @@ function renderPanel() {
     $('#my-team').innerHTML = `
       <div class="team-head"><div class="team-badge" style="background:${mine.color}">${mine.num}</div>
         <div><div class="team-title">Takım ${mine.num} · ${esc(mine.name)}</div>
-        <div class="team-sub">Kaptan: <b>${esc(mine.captain)}</b></div></div></div>
-      <div class="team-members">${mine.members.map((m, i) => `<span class="${i === 0 ? 'cap' : ''} ${m === me.name ? 'me' : ''}">${i === 0 ? '★ ' : ''}${esc(m)}</span>`).join('')}</div>
+        <div class="team-sub">Kaptan: <b>${mine.captain ? esc(mine.captain) : 'oylamayla seçiliyor…'}</b></div></div></div>
+      <div class="team-members">${mine.members.map((m, i) => { const cap = mine.captain && m === mine.captain; return `<span class="${cap ? 'cap' : ''} ${m === me.name ? 'me' : ''}">${cap ? '★ ' : ''}${esc(m)}</span>`; }).join('')}</div>
       <div class="badges">${me.is_captain ? '<span class="badge you">Kaptan sensin</span>' : ''}${mine.shield ? '<span class="badge shield">🛡 Kalkan var</span>' : ''}${mine.skip_next ? '<span class="badge skip">Sonraki tur atlanacak</span>' : ''}</div>`;
   } else $('#my-team').innerHTML = '<div class="muted">İzleyici</div>';
 
@@ -763,6 +795,8 @@ function renderStatus() {
   const myTurn = cur && cur.id === state.me.team;
   let txt = '', banner = '';
   switch (state.phase) {
+    case 'draw': txt = 'Takım kurası çekiliyor…'; banner = 'Takım kurası'; break;
+    case 'captain_vote': txt = 'Takımlar kaptanını seçiyor'; banner = 'Kaptan oylaması'; break;
     case 'roll':
       txt = myTurn && state.me.is_captain ? `Zarı at! (${secsLeft(state.deadline)} sn)` : `Kaptan ${esc(cur.captain)} zar atacak · ${secsLeft(state.deadline)} sn`;
       banner = myTurn ? (state.me.is_captain ? 'Sıra sizde – zarı at!' : `Sıra sizde – kaptan ${esc(cur.captain)} zar atacak`) : `Takım ${cur.num} zar atıyor`;
@@ -790,7 +824,8 @@ function canRoll() {
   return state && state.phase === 'roll' && state.me.is_captain && state.turn.team === state.me.team && !busy;
 }
 function renderControls() {
-  if (!state || state.phase === 'lobby') return;
+  if (state && state.phase === 'lobby') { renderTeamPicker(); return; }
+  if (!state) return;
   const ok = canRoll();
   $('#roll-btn').disabled = !ok;
   $('#roll-float').hidden = !ok;
@@ -829,7 +864,7 @@ function renderOverlays() {
 
   // kart / etki sonucu
   const rv = $('#reveal');
-  const r = state.phase === 'reveal' && state.reveal && state.reveal.kind !== 'question' ? state.reveal : null;
+  const r = state.phase === 'reveal' && state.reveal && !['question', 'captains'].includes(state.reveal.kind) ? state.reveal : null;
   if (r) {
     const t = r.team != null ? teamById(r.team) : null;
     const ic = {
@@ -908,6 +943,160 @@ function renderFinish() {
   $('#btn-close-finish').onclick = () => { f.hidden = true; };
 }
 
+
+/* ================================================================ takım kurası animasyonu */
+let drawRun = null;   // {key, revealed, timer, el...}
+
+function renderDraw() {
+  const box = $('#draw');
+  const d = state.draw;
+  if (state.phase !== 'draw' || !d) {
+    if (drawRun) { clearInterval(drawRun.timer); drawRun = null; }
+    box.hidden = true; box.innerHTML = '';
+    document.querySelectorAll('.draw-me, .fly').forEach((e) => e.remove());
+    return;
+  }
+  const key = d.start_at + ':' + d.order.length;
+  if (drawRun && drawRun.key === key) return;
+  if (drawRun) clearInterval(drawRun.timer);
+  box.hidden = false;
+  const teams = state.teams;
+  box.innerHTML = `<div class="draw-head"><h1>TAKIM KURASI</h1><p>${d.order.length} oyuncu · ${teams.length} takım · ${teams.map((t) => t.size).join('-')}</p></div>
+    <div class="drum-wrap"><div class="drum spin" id="drum"><span id="drum-name">Kura başlıyor…</span><span class="drum-team" id="drum-team"></span></div></div>
+    <div class="draw-teams">${teams.map((t) => `<div class="dt" id="dt-${t.id}" style="border-color:${t.color}">
+      <div class="dt-head"><div class="team-badge" style="background:${t.color}">${t.num}</div>Takım ${t.num} · ${esc(t.name)}<span class="cnt" id="dtc-${t.id}">0/${t.size}</span></div>
+      <ul id="dtl-${t.id}"></ul></div>`).join('')}</div>`;
+  const names = d.order.map((o) => o.name);
+  drawRun = { key, revealed: 0, shuffleAt: 0, timer: null, fresh: serverNow() < d.start_at + d.intro_ms + d.interval };
+  const run = drawRun;
+  run.timer = setInterval(() => drawTick(run, d, names), 45);
+  drawTick(run, d, names);
+}
+
+function drawTick(run, d, names) {
+  if (drawRun !== run) return;
+  const now = serverNow();
+  const t = now - d.start_at;
+  const drum = $('#drum'), nm = $('#drum-name'), tm = $('#drum-team');
+  if (!drum) return;
+  const due = t < d.intro_ms ? 0 : Math.min(d.order.length, Math.floor((t - d.intro_ms) / d.interval) + 1);
+  const catchUp = due - run.revealed > 2;          // geç bağlanan cihaz: geçmişi anında doldur
+  while (run.revealed < due) {
+    const i = run.revealed++;
+    revealDrawn(d.order[i], !catchUp && run.revealed === due);
+  }
+  const sinceLast = t - (d.intro_ms + (run.revealed - 1) * d.interval);
+  if (run.revealed >= d.order.length) {
+    if (sinceLast > 500) {
+      drum.classList.remove('spin'); drum.style.borderColor = '#ffc83a';
+      nm.textContent = 'Kura tamamlandı!'; tm.textContent = 'Sırada kaptan oylaması';
+      if (!run.doneFx) { run.doneFx = true; confetti(40); }
+    }
+  } else if (run.revealed === 0 || sinceLast > d.interval * 0.55) {
+    drum.classList.add('spin'); drum.style.borderColor = '#fff'; tm.textContent = '';
+    if (now - run.shuffleAt > 70) { run.shuffleAt = now; nm.textContent = names[Math.floor(Math.random() * names.length)]; }
+  }
+}
+
+function revealDrawn(o, animate) {
+  const team = teamById(o.team);
+  const drum = $('#drum'), nm = $('#drum-name'), tm = $('#drum-team');
+  const isMe = o.name === state.me.name;
+  const list = $('#dtl-' + o.team);
+  const li = document.createElement('li');
+  li.textContent = o.name;
+  if (isMe) { li.classList.add('me'); $('#dt-' + o.team).classList.add('mine'); }
+  list.appendChild(li);
+  $('#dtc-' + o.team).textContent = `${list.children.length}/${team.size}`;
+  if (!animate) return;
+  drum.classList.remove('spin'); drum.classList.remove('hit'); void drum.offsetWidth; drum.classList.add('hit');
+  drum.style.borderColor = team.color;
+  nm.textContent = o.name; tm.textContent = `→ Takım ${team.num} · ${team.name}`; tm.style.color = team.color;
+  li.classList.add('pending');
+  const from = drum.getBoundingClientRect(), to = li.getBoundingClientRect();
+  const fly = document.createElement('div');
+  fly.className = 'fly'; fly.textContent = o.name; fly.style.background = team.color;
+  fly.style.left = (from.left + from.width / 2 - 60) + 'px'; fly.style.top = (from.top + from.height / 2 - 16) + 'px';
+  document.body.appendChild(fly);
+  const dx = to.left - (from.left + from.width / 2 - 60), dy = to.top - (from.top + from.height / 2 - 16);
+  const done = () => { fly.remove(); li.classList.remove('pending'); const card = $('#dt-' + o.team); if (card) { card.classList.remove('pulse'); void card.offsetWidth; card.classList.add('pulse'); } };
+  if (fly.animate) {
+    const an = fly.animate([{ transform: 'translate(0,0) scale(1.3)' }, { transform: `translate(${dx * 0.5}px, ${dy * 0.5 - 60}px) scale(1.1)`, offset: 0.5 }, { transform: `translate(${dx}px, ${dy}px) scale(1)` }], { duration: 520, easing: 'ease-in-out' });
+    an.onfinish = done;
+  } else setTimeout(done, 520);
+  if (isMe) {
+    setTimeout(() => {
+      document.querySelectorAll('.draw-me').forEach((e) => e.remove());
+      const b = document.createElement('div');
+      b.className = 'draw-me';
+      b.innerHTML = `🎉 Senin takımın: <span style="background:${team.color};color:#fff;border-radius:12px;padding:2px 10px;text-shadow:0 1px 0 rgba(0,0,0,.3)">Takım ${team.num} · ${esc(team.name)}</span>`;
+      document.body.appendChild(b);
+      confetti(60, team.color);
+    }, 450);
+  }
+}
+
+function confetti(n, color) {
+  const colors = [color || '#ffc83a', '#19b5a5', '#ef5a4c', '#ffffff', '#8e63d2'];
+  for (let i = 0; i < n; i++) {
+    const c = document.createElement('div');
+    c.className = 'confetti';
+    c.style.left = Math.random() * 100 + 'vw';
+    c.style.background = colors[i % colors.length];
+    c.style.animationDuration = (1.6 + Math.random() * 1.6) + 's';
+    c.style.animationDelay = (Math.random() * 0.4) + 's';
+    document.body.appendChild(c);
+    setTimeout(() => c.remove(), 3800);
+  }
+}
+
+/* ================================================================ kaptan oylaması ve kaptanlar */
+function renderCaptain() {
+  const box = $('#captain');
+  const cv = state.captain_vote;
+  const capReveal = state.phase === 'reveal' && state.reveal && state.reveal.kind === 'captains' ? state.reveal : null;
+  if (state.phase !== 'draw') document.querySelectorAll('.draw-me').forEach((e) => e.remove());
+  if (state.phase === 'captain_vote' && cv) {
+    const mine = state.me.team != null ? teamById(state.me.team) : null;
+    const key = JSON.stringify(['v', cv.mine && cv.mine.my_vote, cv.teams.map((t) => t.voted)]);
+    box.hidden = false;
+    if (box.dataset.key === key) return;
+    box.dataset.key = key;
+    let body = '';
+    if (cv.mine && mine) {
+      const c = cv.mine;
+      const voted = c.my_vote != null;
+      body = `<p>Takım ${mine.num} · <b style="color:${mine.color}">${esc(mine.name)}</b> – takım arkadaşlarından birini kaptan olarak seç.</p>
+        <p class="muted">Kaptan zarı atar ve yol ayrımında rotayı seçer. Kendine oy veremezsin. En çok oyu alan kaptan olur; eşitlikte kura çekilir.</p>
+        <div class="cap-grid">${c.candidates.map((x) => `<button class="cand ${x.me ? 'me' : ''} ${c.my_vote === x.index ? 'picked' : ''}" data-i="${x.index}" ${x.me || voted ? 'disabled' : ''}>
+          <span class="av" style="background:${mine.color}">${esc(x.name.charAt(0).toUpperCase())}</span>${esc(x.name)}${x.me ? '<small>(sen)</small>' : ''}${c.my_vote === x.index ? '<small>✔ oyun</small>' : ''}</button>`).join('')}</div>
+        <p><b>${voted ? 'Oyun alındı! Takım arkadaşların bekleniyor…' : 'Bir arkadaşına dokun.'}</b></p>`;
+    } else if (mine) {
+      body = `<p>Takım ${mine.num} kaptanı: <b>${esc(mine.captain || '')}</b>. Diğer takımlar bekleniyor…</p>`;
+    } else body = '<p>Takımlar kaptanını seçiyor…</p>';
+    box.innerHTML = `<div class="cap-card"><div class="logo small"><span class="l1">GÖLET</span><span class="l2">YARIŞI</span></div>
+      <h1>👑 Kaptan oylaması</h1>${body}
+      <div class="cap-timer">⏱ <span id="cap-timer">${secsLeft(cv.deadline)}</span> sn</div>
+      <div class="cap-progress">${cv.teams.map((t) => { const tt = teamById(t.team); return `<span style="border-color:${tt.color}">Takım ${tt.num}: ${t.done ? 'hazır' : `${t.voted}/${t.total} oy`}</span>`; }).join('')}</div></div>`;
+    box.querySelectorAll('.cand:not([disabled])').forEach((b) => { b.onclick = () => action('/api/captain', { index: Number(b.dataset.i) }); });
+    return;
+  }
+  if (capReveal) {
+    const key = 'r' + capReveal.until;
+    box.hidden = false;
+    if (box.dataset.key === key) return;
+    box.dataset.key = key;
+    const how = (c) => ({ oy: `${c.votes} oyla seçildi`, esitlik: `eşitlik vardı, kurayla seçildi`, kura: 'oy verilmedi, kurayla seçildi', tek: 'tek kişilik takım' }[c.method]);
+    box.innerHTML = `<div class="cap-card" style="max-width:1000px"><h1>👑 Kaptanlar belli oldu!</h1>
+      <div class="caps-grid">${capReveal.captains.map((c, i) => { const t = teamById(c.team); return `<div class="capres" style="background:${t.color};animation-delay:${i * 0.25}s">
+        <div class="crown">👑</div><small>Takım ${t.num} · ${esc(t.name)}</small><b>${esc(c.captain)}</b><small>${how(c)}</small></div>`; }).join('')}</div>
+      <div class="order-line">Oyun sırası: ${capReveal.order.map((n) => `Takım ${n}`).join(' → ')}</div></div>`;
+    confetti(50);
+    return;
+  }
+  box.hidden = true; box.dataset.key = '';
+}
+
 /* ================================================================ başlangıç */
 function init() {
   const params = new URLSearchParams(location.search);
@@ -930,7 +1119,9 @@ function init() {
     } catch (err) { toast(err.message); }
   };
   $('#join-code').addEventListener('input', (e) => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); });
-  $('#btn-start').onclick = () => action('/api/start');
+  $('#btn-start').onclick = () => action('/api/start', { team_count: state.team_count });
+  $('#tp-minus').onclick = () => action('/api/teams', { team_count: state.team_count - 1 });
+  $('#tp-plus').onclick = () => action('/api/teams', { team_count: state.team_count + 1 });
   document.querySelectorAll('.btn-leave').forEach((b) => { b.onclick = () => { if (confirm('Bu cihazı odadan çıkarmak istiyor musun? Oyuna geri dönemezsin.')) leave(); }; });
   $('#roll-btn').onclick = () => { if (canRoll()) action('/api/roll'); };
   $('#roll-float').onclick = () => { if (canRoll()) action('/api/roll'); };
@@ -941,10 +1132,13 @@ function init() {
 
   // süre göstergeleri
   setInterval(() => {
-    if (!state || state.phase === 'lobby' || !boardReady) return;
+    if (!state || state.phase === 'lobby') return;
+    if (state.phase === 'captain_vote' && state.captain_vote) { const ct = $('#cap-timer'); if (ct) ct.textContent = secsLeft(state.captain_vote.deadline); }
+    if (!boardReady) return;
     renderStatus();
     if (state.phase === 'choice') { $('#route-timer').textContent = `⏱ ${secsLeft(state.deadline)} sn`; renderControls(); }
     if (state.phase === 'question') { const tm = document.querySelector('.q-timer'); if (tm) tm.textContent = `${secsLeft(state.question.deadline)} sn`; }
+    if (state.phase === 'captain_vote' && state.captain_vote) { const ct = $('#cap-timer'); if (ct) ct.textContent = secsLeft(state.captain_vote.deadline); }
   }, 250);
 
   if (session) { showScreen('home'); pollLoop(); } else showScreen('home');

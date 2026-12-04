@@ -219,3 +219,67 @@ input:focus { border-color: var(--teal); }
 @keyframes ring { 50% { transform: scale(1.25); opacity: .5; } }
 .char-body { transform-box: fill-box; transform-origin: 50% 100%; }
 .splash { pointer-events: none; }
+
+/* ------------------------------------------------ takım sayısı seçici */
+.team-picker { width: 100%; background: var(--navy2); border: 2px solid var(--line); border-radius: 18px; padding: 12px; }
+.tp-label { font-weight: 900; color: #cfe0ff; }
+.tp-row { display: flex; align-items: center; justify-content: center; gap: 18px; margin: 8px 0; }
+.tp-btn { width: 56px; height: 56px; border-radius: 16px; border: 0; background: var(--teal); color: #05302c; font-size: 32px; font-weight: 900; box-shadow: 0 5px 0 rgba(0,0,0,.3); }
+.tp-btn:disabled { filter: grayscale(1) brightness(.6); }
+.tp-value { min-width: 90px; display: flex; flex-direction: column; align-items: center; }
+.tp-value span { font-size: 48px; font-weight: 900; color: var(--yellow); line-height: 1; }
+.tp-value small { color: var(--muted); font-weight: 800; }
+.tp-preview { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+.tp-preview .tpc { border-radius: 12px; padding: 4px 10px; font-weight: 900; font-size: 14px; color: #fff; text-shadow: 0 1px 0 rgba(0,0,0,.3); }
+.tp-note { color: var(--muted); font-size: 13px; margin-top: 6px; }
+
+/* ------------------------------------------------ kura */
+.draw, .captain { position: fixed; inset: 0; z-index: 28; overflow-y: auto; padding: 24px 18px 40px;
+  background: radial-gradient(ellipse at 50% 0%, #1f4a8a 0%, #13213f 55%, #0b1530 100%); }
+.draw-head { text-align: center; }
+.draw-head h1 { margin: 0; font-size: 44px; font-weight: 900; color: var(--yellow); letter-spacing: .06em; text-shadow: 0 4px 0 #0b1530; }
+.draw-head p { margin: 4px 0 0; color: #cfe0ff; font-weight: 800; font-size: 18px; }
+.drum-wrap { display: flex; justify-content: center; margin: 20px 0; }
+.drum { position: relative; min-width: min(460px, 90vw); height: 96px; border-radius: 28px; background: linear-gradient(#fff, #e9f3ff); color: #13213f; display: grid; place-items: center; font-size: 38px; font-weight: 900; box-shadow: 0 10px 0 rgba(0,0,0,.35), inset 0 -8px 0 #c9d9ee; overflow: hidden; border: 5px solid #fff; transition: border-color .2s; }
+.drum.spin span { animation: drumBlur .12s linear infinite; }
+@keyframes drumBlur { 0% { transform: translateY(-14px); opacity: .4; } 50% { transform: translateY(0); opacity: 1; } 100% { transform: translateY(14px); opacity: .4; } }
+.drum.hit { animation: drumHit .45s ease-out; }
+@keyframes drumHit { 0% { transform: scale(1.12); } 100% { transform: scale(1); } }
+.drum .drum-team { position: absolute; bottom: 6px; font-size: 14px; letter-spacing: .1em; text-transform: uppercase; }
+.draw-teams { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; max-width: 1200px; margin: 0 auto; }
+.dt { background: rgba(255,255,255,.06); border: 3px solid; border-radius: 20px; padding: 10px; min-height: 120px; transition: transform .2s; }
+.dt.pulse { animation: dtPulse .5s ease-out; }
+@keyframes dtPulse { 0% { transform: scale(1.06); box-shadow: 0 0 0 10px rgba(255,255,255,.25); } 100% { transform: scale(1); box-shadow: none; } }
+.dt.mine { box-shadow: 0 0 0 4px var(--yellow); }
+.dt-head { display: flex; align-items: center; gap: 8px; font-weight: 900; font-size: 17px; margin-bottom: 8px; }
+.dt-head .team-badge { width: 34px; height: 34px; font-size: 17px; border-radius: 10px; }
+.dt-head .cnt { margin-left: auto; font-size: 13px; color: var(--muted); }
+.dt ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+.dt li { background: rgba(255,255,255,.12); border-radius: 10px; padding: 5px 10px; font-weight: 800; }
+.dt li.me { background: var(--yellow); color: #2a1d05; }
+.dt li.pending { opacity: 0; }
+.fly { position: fixed; z-index: 40; pointer-events: none; border-radius: 10px; padding: 5px 12px; font-weight: 900; color: #fff; box-shadow: 0 6px 14px rgba(0,0,0,.35); }
+.draw-me { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); z-index: 41; background: var(--yellow); color: #2a1d05; border-radius: 22px; padding: 14px 24px; font-size: 22px; font-weight: 900; box-shadow: 0 8px 0 rgba(0,0,0,.3); animation: pop2 .4s cubic-bezier(.2,1.6,.4,1); text-align: center; }
+.confetti { position: fixed; top: -20px; width: 10px; height: 16px; z-index: 45; pointer-events: none; border-radius: 3px; animation: fall linear forwards; }
+@keyframes fall { to { transform: translateY(110vh) rotate(720deg); } }
+
+/* ------------------------------------------------ kaptan oylaması */
+.cap-card { max-width: 760px; margin: 0 auto; background: var(--navy2); border: 3px solid var(--line); border-radius: 26px; padding: 20px; text-align: center; }
+.cap-card h1 { margin: 4px 0; font-size: 32px; color: var(--yellow); }
+.cap-card p { color: #cfe0ff; margin: 6px 0; }
+.cap-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin: 16px 0; }
+.cand { border: 3px solid transparent; background: #0f1a33; color: #fff; border-radius: 20px; padding: 14px 8px; display: flex; flex-direction: column; align-items: center; gap: 8px; font-size: 18px; font-weight: 900; box-shadow: 0 5px 0 rgba(0,0,0,.3); }
+.cand .av { width: 60px; height: 60px; border-radius: 50%; display: grid; place-items: center; font-size: 26px; color: #fff; text-shadow: 0 2px 0 rgba(0,0,0,.3); }
+.cand.picked { border-color: var(--yellow); background: #2a3d6b; }
+.cand:disabled { cursor: default; }
+.cand.me { opacity: .45; }
+.cap-progress { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 12px; }
+.cap-progress span { background: #0f1a33; border-radius: 999px; padding: 6px 12px; font-weight: 800; font-size: 14px; border: 2px solid; }
+.cap-timer { font-size: 22px; font-weight: 900; color: var(--yellow); }
+.caps-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; margin-top: 16px; }
+.capres { border-radius: 20px; padding: 14px; color: #fff; text-align: center; box-shadow: 0 6px 0 rgba(0,0,0,.3); opacity: 0; animation: capIn .5s cubic-bezier(.2,1.5,.4,1) forwards; }
+@keyframes capIn { from { transform: translateY(30px) scale(.8); opacity: 0; } to { transform: none; opacity: 1; } }
+.capres .crown { font-size: 34px; }
+.capres b { display: block; font-size: 22px; margin: 4px 0; text-shadow: 0 2px 0 rgba(0,0,0,.25); }
+.capres small { font-weight: 800; opacity: .95; }
+.order-line { margin-top: 16px; font-weight: 900; font-size: 18px; color: #fff; }

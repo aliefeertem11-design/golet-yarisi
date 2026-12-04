@@ -43,6 +43,15 @@
         <div id="lobby-code" class="lobby-code">-----</div>
         <div class="lobby-url">iPad'den <b id="lobby-url"></b> adresini aç, bu kodu gir.</div>
         <div class="lobby-count"><span id="lobby-count">0</span> oyuncu katıldı <span id="lobby-split"></span></div>
+        <div id="team-picker" class="team-picker">
+          <div class="tp-label">Kaç takım olsun?</div>
+          <div class="tp-row">
+            <button id="tp-minus" class="tp-btn" type="button" aria-label="Takım azalt">−</button>
+            <div class="tp-value"><span id="tp-count">4</span><small>takım</small></div>
+            <button id="tp-plus" class="tp-btn" type="button" aria-label="Takım artır">+</button>
+          </div>
+          <div id="tp-preview" class="tp-preview"></div>
+        </div>
         <ul id="lobby-players" class="chips"></ul>
         <button id="btn-start" class="btn yellow" hidden>Oyunu başlat</button>
         <div id="lobby-wait" class="muted">Oda sahibinin oyunu başlatması bekleniyor…</div>
@@ -110,6 +119,8 @@
     </aside>
   </section>
 
+  <div id="draw" class="draw" hidden></div>
+  <div id="captain" class="captain" hidden></div>
   <div id="finish" class="finish" hidden></div>
   <div id="toast" class="toast" hidden></div>
 </div>
