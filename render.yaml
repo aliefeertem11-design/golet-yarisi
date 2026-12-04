@@ -1,0 +1,7 @@
+services:
+  - type: web
+    name: golet-yarisi
+    runtime: python
+    plan: free
+    buildCommand: "echo hazir"
+    startCommand: "python3 server.py"

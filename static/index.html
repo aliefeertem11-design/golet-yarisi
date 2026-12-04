@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#13213f">
+<title>Su Dedektifleri – Gölet Yarışı</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 10 10%22%3E%3Ccircle cx=%225%22 cy=%225%22 r=%225%22 fill=%22%2319b5a5%22/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- GİRİŞ -->
+  <section id="screen-home" class="screen intro">
+    <div class="intro-box">
+      <div class="logo big"><span class="l1">GÖLET</span><span class="l2">YARIŞI</span><small>Su Dedektifleri</small></div>
+      <div class="intro-cards">
+        <form id="form-create" class="intro-card">
+          <h2>Oda oluştur</h2>
+          <p>Öğretmen veya bir öğrenci odayı açar, kodu tahtaya yazar.</p>
+          <label>Takma adın<input id="create-name" maxlength="20" autocomplete="off" required placeholder="Örn. Ayşe"></label>
+          <button class="btn yellow" type="submit">Oda oluştur</button>
+        </form>
+        <form id="form-join" class="intro-card">
+          <h2>Odaya katıl</h2>
+          <p>Tahtadaki beş karakterli kodu ve takma adını yaz.</p>
+          <label>Oda kodu<input id="join-code" maxlength="5" autocomplete="off" autocapitalize="characters" required placeholder="ABCDE" class="code-input"></label>
+          <label>Takma adın<input id="join-name" maxlength="20" autocomplete="off" required placeholder="Örn. Efe"></label>
+          <button class="btn teal" type="submit">Katıl</button>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <!-- BEKLEME -->
+  <section id="screen-lobby" class="screen intro" hidden>
+    <div class="intro-box">
+      <div class="logo"><span class="l1">GÖLET</span><span class="l2">YARIŞI</span></div>
+      <div class="lobby-card">
+        <div class="lobby-code-label">Oda kodu</div>
+        <div id="lobby-code" class="lobby-code">-----</div>
+        <div class="lobby-url">iPad'den <b id="lobby-url"></b> adresini aç, bu kodu gir.</div>
+        <div class="lobby-count"><span id="lobby-count">0</span> oyuncu katıldı <span id="lobby-split"></span></div>
+        <ul id="lobby-players" class="chips"></ul>
+        <button id="btn-start" class="btn yellow" hidden>Oyunu başlat</button>
+        <div id="lobby-wait" class="muted">Oda sahibinin oyunu başlatması bekleniyor…</div>
+        <button class="btn ghost small btn-leave" type="button">Odadan çık</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- OYUN -->
+  <section id="screen-game" class="screen" hidden>
+    <div id="map-wrap">
+      <svg id="board" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet" aria-label="Gölet haritası"></svg>
+      <div id="turn-banner" class="turn-banner"></div>
+      <div class="map-tools">
+        <button id="zoom-in" class="tool" aria-label="Yakınlaştır">+</button>
+        <button id="zoom-out" class="tool" aria-label="Uzaklaştır">−</button>
+        <button id="zoom-fit" class="tool wide">Tüm haritayı göster</button>
+      </div>
+      <button id="roll-float" class="roll-float" hidden>Zarı at</button>
+      <div id="route-bar" class="route-bar" hidden>
+        <div class="route-title"><span id="route-steps"></span> <span class="route-timer" id="route-timer"></span></div>
+        <div class="route-buttons">
+          <button id="go-left" class="route-btn left">
+            <span class="rb-main">← Sola git</span><span class="rb-sub" id="left-sub"></span></button>
+          <button id="go-right" class="route-btn right">
+            <span class="rb-main">Sağa git →</span><span class="rb-sub" id="right-sub"></span></button>
+        </div>
+        <div class="route-note" id="route-note"></div>
+      </div>
+      <div id="reveal" class="reveal" hidden></div>
+      <div id="question" class="question-wrap" hidden></div>
+    </div>
+
+    <aside id="panel">
+      <div class="logo small"><span class="l1">GÖLET</span><span class="l2">YARIŞI</span></div>
+      <div class="card" id="my-team"></div>
+      <div class="card dice-card">
+        <div class="turn-line" id="turn-line"></div>
+        <div class="dice-row">
+          <div id="die" class="die" aria-label="Zar"></div>
+          <div class="dice-side">
+            <button id="roll-btn" class="btn yellow roll-btn" disabled>Zarı at</button>
+            <div id="steps-pill" class="steps-pill" hidden></div>
+          </div>
+        </div>
+        <div id="status-line" class="status-line"></div>
+      </div>
+      <div class="card">
+        <h3>Sıralama</h3>
+        <ol id="ranking" class="ranking"></ol>
+      </div>
+      <div class="card" id="last-card-box">
+        <h3>Son kart</h3>
+        <div id="last-card" class="last-card muted">Henüz kart çekilmedi.</div>
+      </div>
+      <details class="card legend">
+        <summary>Kare rehberi</summary>
+        <ul id="legend"></ul>
+      </details>
+      <div class="card">
+        <h3>Olaylar</h3>
+        <ul id="log" class="log"></ul>
+      </div>
+      <button class="btn ghost small btn-leave" type="button">Odadan çık</button>
+    </aside>
+  </section>
+
+  <div id="finish" class="finish" hidden></div>
+  <div id="toast" class="toast" hidden></div>
+</div>
+<script src="/app.js"></script>
+</body>
+</html>
