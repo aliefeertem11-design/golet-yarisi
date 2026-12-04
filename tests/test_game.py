@@ -60,6 +60,12 @@ def make_room(n_players=4, seed=1):
     return room, clock, rng, players
 
 
+def begin(room, clock, host_pid, k=None):
+    """Oyunu başlat, kurayı ve kaptan oylamasını (süre dolarak) geç."""
+    room.start(host_pid, k)
+    run_until(room, clock, {"roll"}, limit=2000)
+
+
 def run_until(room, clock, phases, limit=200):
     """Süreleri ilerleterek istenen aşamaya kadar oyunu yürüt."""
     for _ in range(limit):
@@ -135,7 +141,7 @@ class TeamTests(unittest.TestCase):
 
     def test_16_players(self):
         room, clock, rng, players = make_room(16)
-        room.start(players[0].pid)
+        begin(room, clock, players[0].pid)
         self.assertEqual([len(t.members) for t in room.teams], [4, 4, 4, 4])
         all_members = [m for t in room.teams for m in t.members]
         self.assertEqual(sorted(all_members), sorted(p.pid for p in players))
@@ -145,7 +151,7 @@ class TeamTests(unittest.TestCase):
 
     def test_17_players_balanced_host_included(self):
         room, clock, rng, players = make_room(17)
-        room.start(players[0].pid)
+        begin(room, clock, players[0].pid)
         self.assertEqual(sorted((len(t.members) for t in room.teams), reverse=True), [4, 4, 3, 3, 3])
         self.assertIsNotNone(room.team_of(players[0].pid))  # oda sahibi de takımda
 
@@ -165,7 +171,7 @@ class TeamTests(unittest.TestCase):
 class TurnTests(unittest.TestCase):
     def setUp(self):
         self.room, self.clock, self.rng, self.players = make_room(8)
-        self.room.start(self.players[0].pid)
+        begin(self.room, self.clock, self.players[0].pid)
         self.team = self.room.current_team()
         self.other = [t for t in self.room.teams if t is not self.team][0]
 
@@ -260,7 +266,7 @@ class TurnTests(unittest.TestCase):
 class BackwardTests(unittest.TestCase):
     def setUp(self):
         self.room, self.clock, self.rng, self.players = make_room(4)
-        self.room.start(self.players[0].pid)
+        begin(self.room, self.clock, self.players[0].pid)
         self.team = self.room.teams[0]
 
     def back(self, n):
@@ -300,7 +306,7 @@ class BackwardTests(unittest.TestCase):
 class EffectTests(unittest.TestCase):
     def setUp(self):
         self.room, self.clock, self.rng, self.players = make_room(4)
-        self.room.start(self.players[0].pid)
+        begin(self.room, self.clock, self.players[0].pid)
         self.team = self.room.teams[0]
         give_turn(self.room, self.team)
 
@@ -354,7 +360,7 @@ class EffectTests(unittest.TestCase):
 
     def test_broken_bridge_skips_turn(self):
         self.room, self.clock, self.rng, self.players = make_room(12)
-        self.room.start(self.players[0].pid)
+        begin(self.room, self.clock, self.players[0].pid)
         self.team = self.room.teams[0]
         room = self.room
         h = [0, 1, 2, 3, 4, 5, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28,
@@ -380,7 +386,7 @@ class EffectTests(unittest.TestCase):
     def test_broken_bridge_skip_visible_and_single_team(self):
         # tek takımlı oyunda da kilitlenmeden atlanır
         room, clock, rng, players = make_room(2)
-        room.start(players[0].pid)
+        begin(room, clock, players[0].pid)
         t = room.teams[0]
         place(room, t, [0, 1, 2, 3, 4, 5, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28,
                         29, 30, 31, 32, 39])
@@ -456,7 +462,7 @@ class EffectTests(unittest.TestCase):
 class QuestionTests(unittest.TestCase):
     def setUp(self):
         self.room, self.clock, self.rng, self.players = make_room(4)   # tek 4 kişilik takım
-        self.room.start(self.players[0].pid)
+        begin(self.room, self.clock, self.players[0].pid)
         self.team = self.room.teams[0]
 
     def to_question(self, pit=False):
@@ -568,6 +574,11 @@ class HttpTests(unittest.TestCase):
     def setUpClass(cls):
         import server
         cls.server_mod = server
+        cls.saved = {k: getattr(game, k) for k in ("DRAW_DELAY_MS", "DRAW_INTRO_MS", "DRAW_OUTRO_MS",
+                                                   "DRAW_STEP_MIN", "DRAW_STEP_MAX", "CAPTAIN_REVEAL_MS")}
+        game.DRAW_DELAY_MS = game.DRAW_INTRO_MS = game.DRAW_OUTRO_MS = 20
+        game.DRAW_STEP_MIN = game.DRAW_STEP_MAX = 5
+        game.CAPTAIN_REVEAL_MS = 100
         cls.srv = server.make_server("127.0.0.1", 0)
         cls.port = cls.srv.server_address[1]
         cls.stop = threading.Event()
@@ -578,6 +589,8 @@ class HttpTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.stop.set()
         cls.srv.shutdown()
+        for k, v in cls.saved.items():
+            setattr(game, k, v)
 
     def post(self, path, data):
         req = urllib.request.Request(f"http://127.0.0.1:{self.port}{path}",
@@ -596,25 +609,62 @@ class HttpTests(unittest.TestCase):
         except urllib.error.HTTPError as e:
             return e.code, e.read()
 
+    def state(self, code, tok, v=-1):
+        st, raw = self.get(f"/api/state?code={code}&token={tok}&v={v}")
+        return json.loads(raw)
+
+    def wait_phase(self, code, tok, phases, timeout=10):
+        import time
+        end = time.time() + timeout
+        while time.time() < end:
+            s = self.state(code, tok)
+            if s["phase"] in phases:
+                return s
+            time.sleep(0.05)
+        raise AssertionError(f"{phases} beklenirken zaman aşımı")
+
     def test_full_flow(self):
         st, host = self.post("/api/create", {"name": "Öğretmen"})
         self.assertEqual(st, 200)
         code = host["code"]
         self.assertEqual(len(code), 5)
         tokens = [host["token"]]
-        for i in range(16):
+        for i in range(15):
             st, j = self.post("/api/join", {"code": code.lower(), "name": f"Öğr{i}"})
             self.assertEqual(st, 200)
             tokens.append(j["token"])
+        # takım sayısını yalnızca oda sahibi seçer
+        st, _ = self.post("/api/teams", {"code": code, "token": tokens[1], "team_count": 3})
+        self.assertEqual(st, 403)
+        st, s = self.post("/api/teams", {"code": code, "token": tokens[0], "team_count": 4})
+        self.assertEqual(st, 200)
+        self.assertEqual(s["state"]["team_count"], 4)
         st, s = self.post("/api/start", {"code": code, "token": tokens[1]})
         self.assertEqual(st, 403)                    # oda sahibi değil
         st, s = self.post("/api/start", {"code": code, "token": tokens[0]})
         self.assertEqual(st, 200)
         state = s["state"]
-        self.assertEqual(sorted(t["size"] for t in state["teams"]), [3, 3, 3, 4, 4])
+        self.assertEqual(state["phase"], "draw")
+        self.assertEqual(sorted(t["size"] for t in state["teams"]), [4, 4, 4, 4])
+        self.assertEqual(len(state["draw"]["order"]), 16)
+        # kura bitince kaptan oylaması
+        self.wait_phase(code, tokens[0], {"captain_vote"})
+        for tok in tokens:
+            s = self.state(code, tok)
+            mine = s["captain_vote"]["mine"]
+            me = [c for c in mine["candidates"] if c["me"]][0]
+            st, err = self.post("/api/captain", {"code": code, "token": tok, "index": me["index"]})
+            self.assertEqual(st, 400)                # kendine oy yok
+            target = [c for c in mine["candidates"] if not c["me"]][0]
+            st, r = self.post("/api/captain", {"code": code, "token": tok, "index": target["index"]})
+            self.assertEqual(st, 200, r)
+        s = self.state(code, tokens[0])
+        self.assertEqual(s["phase"], "reveal")
+        self.assertEqual(s["reveal"]["kind"], "captains")
+        self.assertTrue(all(t["captain"] for t in s["teams"]))
+        state = self.wait_phase(code, tokens[0], {"roll"})
         # sayfa yenileme: aynı token ile aynı oyuncu ve takım
-        st, raw = self.get(f"/api/state?code={code}&token={tokens[0]}&v=-1")
-        again = json.loads(raw)
+        again = self.state(code, tokens[0])
         self.assertEqual(again["me"]["pid"], state["me"]["pid"])
         self.assertEqual(again["me"]["team"], state["me"]["team"])
         # yetkisiz zar
@@ -632,10 +682,8 @@ class HttpTests(unittest.TestCase):
         st, again = self.post("/api/roll", {"code": code, "token": good})
         self.assertEqual(st, 409)                    # çift tıklama ikinci zar üretmez
         self.assertEqual(ok["state"]["dice"]["seq"], 1)
-        # oyun başladıktan sonra yeni katılım yok
         st, j = self.post("/api/join", {"code": code, "name": "Geç"})
         self.assertEqual(st, 409)
-        # statik dosyalar ve harita
         st, html = self.get("/")
         self.assertEqual(st, 200)
         self.assertIn("Gölet".encode(), html)
@@ -659,6 +707,103 @@ class HttpTests(unittest.TestCase):
         self.post("/api/join", {"code": code, "name": "B"})
         th.join(5)
         self.assertGreater(result.get("v", -1), v)
+
+
+class DrawAndCaptainTests(unittest.TestCase):
+    def test_split_into_math(self):
+        from game import split_into
+        self.assertEqual(split_into(16, 4), [4, 4, 4, 4])
+        self.assertEqual(split_into(17, 4), [5, 4, 4, 4])
+        self.assertEqual(split_into(16, 5), [4, 3, 3, 3, 3])
+        self.assertEqual(split_into(3, 5), [1, 1, 1])     # oyuncudan fazla takım olmaz
+        for n in range(1, 61):
+            for k in range(1, 13):
+                s = split_into(n, k)
+                self.assertEqual(sum(s), n)
+                self.assertEqual(len(s), min(n, k))
+                self.assertLessEqual(max(s) - min(s), 1)
+
+    def test_host_chooses_team_count(self):
+        room, clock, rng, players = make_room(16)
+        self.assertEqual(room.effective_team_count(), 4)   # varsayılan: 4'er kişi
+        with self.assertRaises(GameError):
+            room.set_team_count(players[3].pid, 2)
+        room.set_team_count(players[0].pid, 3)
+        room.start(players[0].pid)
+        self.assertEqual(sorted(len(t.members) for t in room.teams), [5, 5, 6])
+
+    def test_team_count_clamped_to_players(self):
+        room, clock, rng, players = make_room(3)
+        room.set_team_count(players[0].pid, 8)
+        room.start(players[0].pid)
+        self.assertEqual(len(room.teams), 3)
+
+    def test_draw_order_matches_teams(self):
+        room, clock, rng, players = make_room(16)
+        room.start(players[0].pid, 4)
+        self.assertEqual(room.phase, "draw")
+        order = room.draw["order"]
+        self.assertEqual(sorted(o["name"] for o in order), sorted(p.name for p in players))
+        for o in order:
+            pid = [p.pid for p in players if p.name == o["name"]][0]
+            self.assertIn(pid, room.teams[o["team"]].members)
+        self.assertTrue(all(t.captain is None for t in room.teams))   # kaptanı takım seçer
+        with self.assertRaises(GameError):
+            room.roll(players[0].pid)
+
+    def _to_vote(self, n=8, k=2):
+        room, clock, rng, players = make_room(n)
+        room.start(players[0].pid, k)
+        run_until(room, clock, {"captain_vote"}, limit=2000)
+        return room, clock, rng, players
+
+    def test_majority_elects_captain_and_ends_early(self):
+        room, clock, rng, players = self._to_vote()
+        chosen = {}
+        for t in room.teams:
+            chosen[t.id] = t.members[1]
+            first = t.members[0]
+            for m in list(t.members):
+                target = chosen[t.id] if m != chosen[t.id] else first
+                room.captain_vote(m, t.members.index(target))
+        for t in room.teams:
+            self.assertEqual(t.captain, chosen[t.id])
+            self.assertEqual(t.members[0], chosen[t.id])    # kaptan tahtada önde
+        self.assertEqual(room.phase, "reveal")
+        caps = room.reveal["captains"]
+        self.assertTrue(all(c["method"] == "oy" for c in caps))
+        run_until(room, clock, {"roll"})
+
+    def test_vote_rules(self):
+        room, clock, rng, players = self._to_vote()
+        a, b = room.teams
+        with self.assertRaises(GameError):
+            room.captain_vote(a.members[0], 0)              # kendine oy yok
+        room.captain_vote(a.members[0], 1)
+        with self.assertRaises(GameError):
+            room.captain_vote(a.members[0], 2)              # tek oy
+        with self.assertRaises(GameError):
+            room.captain_vote(a.members[0], 99)
+
+    def test_tie_and_no_votes(self):
+        room, clock, rng, players = self._to_vote()
+        a, b = room.teams
+        m = list(a.members)
+        room.captain_vote(m[0], 1)
+        room.captain_vote(m[1], 0)                          # 1-1 eşitlik
+        clock.advance(game.CAPTAIN_VOTE_MS + 1)
+        room.tick()
+        self.assertIn(a.captain, (m[0], m[1]))
+        caps = {c["team"]: c for c in room.reveal["captains"]}
+        self.assertEqual(caps[a.id]["method"], "esitlik")
+        self.assertEqual(caps[b.id]["method"], "kura")      # kimse oy vermedi
+        self.assertIn(b.captain, b.members)
+
+    def test_single_member_team_auto_captain(self):
+        room, clock, rng, players = make_room(1)
+        room.start(players[0].pid)
+        run_until(room, clock, {"roll"}, limit=2000)
+        self.assertEqual(room.teams[0].captain, players[0].pid)
 
 
 if __name__ == "__main__":
