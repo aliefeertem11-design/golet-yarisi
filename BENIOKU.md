@@ -27,7 +27,12 @@ Terminalde şöyle bir çıktı görünür:
 2. iPad'de Safari'yi açıp terminalde yazan `http://192.168.x.x:8000` adresine gidin.
 3. Bir kişi **Oda oluştur**'a basar, ekrandaki 5 harfli kodu tahtaya yazar.
 4. Diğerleri **Odaya katıl** bölümüne kodu ve takma adını yazar.
-5. Oda sahibi **Oyunu başlat**'a basınca takımlar rastgele kurulur.
+5. Oda sahibi bekleme ekranında **kaç takım** olacağını seçer (− / +). Oyun oyuncuları
+   bu sayıya en dengeli şekilde böler: takımlar arasındaki fark en fazla 1 kişidir
+   (16 kişi ÷ 4 = 4-4-4-4, 17 ÷ 4 = 5-4-4-4, 16 ÷ 5 = 4-3-3-3-3).
+6. **Oyunu başlat**'a basınca herkesin ekranında animasyonlu **takım kurası** oynar.
+7. Ardından her takım kendi içinde **kaptanını oylar** (kendine oy yok, 30 sn).
+   En çok oyu alan kaptan olur; eşitlikte veya hiç oy yoksa kura çekilir.
 
 Sayfa yenilenirse aynı iPad otomatik olarak aynı oturuma döner.
 

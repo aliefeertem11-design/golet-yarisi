@@ -177,7 +177,11 @@ class Handler(BaseHTTPRequestHandler):
         player = room.player_by_token(data.get("token"))
         room.tick()
         if path == "/api/start":
-            room.start(player.pid)
+            room.start(player.pid, data.get("team_count"))
+        elif path == "/api/teams":
+            room.set_team_count(player.pid, data.get("team_count"))
+        elif path == "/api/captain":
+            room.captain_vote(player.pid, data.get("index"))
         elif path == "/api/roll":
             room.roll(player.pid)
         elif path == "/api/choose":

@@ -24,6 +24,13 @@ QUESTION_TIMEOUT_MS = 25_000
 REVEAL_MS = 2_800
 CARD_REVEAL_MS = 3_400
 QUESTION_REVEAL_MS = 7_500
+DRAW_DELAY_MS = 600
+DRAW_INTRO_MS = 1_600
+DRAW_STEP_MIN = 220
+DRAW_STEP_MAX = 450
+DRAW_OUTRO_MS = 2_600
+CAPTAIN_VOTE_MS = 30_000
+CAPTAIN_REVEAL_MS = 6_000
 
 MAX_PLAYERS = 60
 CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
@@ -50,6 +57,15 @@ class GameError(Exception):
 
 def now_ms():
     return int(time.time() * 1000)
+
+
+def split_into(n, k):
+    """n oyuncuyu k takıma böl: takımlar arasındaki fark en fazla 1 kişi."""
+    if n <= 0 or k <= 0:
+        return []
+    k = min(k, n)
+    base, extra = divmod(n, k)
+    return [base + 1] * extra + [base] * (k - extra)
 
 
 def split_sizes(n):
@@ -95,6 +111,7 @@ class Room:
         self.join_order = []
         self.host = None
         self.phase = "lobby"
+        self.team_count = None
         self.version = 0
         self.created = self.clock()
         self.touched = self.created
@@ -119,6 +136,8 @@ class Room:
         self.log = []
         self.round = 0
         self.last_route = None
+        self.draw = None
+        self.cvote = None
 
     # ------------------------------------------------------------ yardımcılar
     def now(self):
@@ -184,33 +203,124 @@ class Room:
         self.bump()
         return p
 
-    def start(self, pid):
+    # ------------------------------------------------------------ takım sayısı
+    def default_team_count(self):
+        return max(1, -(-len(self.players) // 4))
+
+    def effective_team_count(self):
+        n = len(self.players)
+        k = self.team_count or self.default_team_count()
+        return max(1, min(k, n, len(TEAM_STYLES))) if n else 0
+
+    def set_team_count(self, pid, k):
+        if pid != self.host:
+            raise GameError("Takım sayısını yalnızca oda sahibi seçebilir.", 403)
+        if self.phase != "lobby":
+            raise GameError("Oyun başladıktan sonra takım sayısı değişmez.", 409)
+        if not isinstance(k, int) or not 1 <= k <= len(TEAM_STYLES):
+            raise GameError(f"Takım sayısı 1 ile {len(TEAM_STYLES)} arasında olmalı.")
+        self.team_count = k
+        self.bump()
+
+    # ------------------------------------------------------------ başlangıç: kura
+    def start(self, pid, team_count=None):
         if pid != self.host:
             raise GameError("Oyunu yalnızca oda sahibi başlatabilir.", 403)
         if self.phase != "lobby":
             raise GameError("Oyun zaten başladı.", 409)
         if not self.players:
             raise GameError("Oyuncu yok.")
+        if team_count is not None:
+            self.set_team_count(pid, team_count)
+        k = self.effective_team_count()
         self._reset_game_state()
         pids = list(self.join_order)
         self.rng.shuffle(pids)                      # bir kez karıştır
-        sizes = split_sizes(len(pids))
-        styles = list(TEAM_STYLES)
+        sizes = split_into(len(pids), k)
         i = 0
+        assigned = []
         for tid, size in enumerate(sizes):
             members = pids[i:i + size]
             i += size
-            captain = self.rng.choice(members)
-            # kaptan listede önde dursun (tahtada büyük karakter)
-            members = [captain] + [m for m in members if m != captain]
-            cname, color = styles[tid % len(styles)]
-            self.teams.append(Team(tid, members, captain, cname, color))
+            cname, color = TEAM_STYLES[tid]
+            self.teams.append(Team(tid, members, None, cname, color))
+            assigned += [(m, tid) for m in members]
+        # kura sırası: oyuncular rastgele sırayla açıklanır
+        self.rng.shuffle(assigned)
+        n = len(assigned)
+        interval = max(DRAW_STEP_MIN, min(DRAW_STEP_MAX, 6500 // max(1, n)))
+        begin = self.now() + DRAW_DELAY_MS
+        self.draw = {"start_at": begin, "interval": interval,
+                     "intro_ms": DRAW_INTRO_MS,
+                     "order": [{"name": self.players[p].name, "team": t} for p, t in assigned],
+                     "end_at": begin + DRAW_INTRO_MS + n * interval + DRAW_OUTRO_MS}
+        self.phase = "draw"
+        self._log(f"Kura çekildi: {n} oyuncu, {len(self.teams)} takım ({'-'.join(map(str, sizes))}).")
+        self._set_deadline(self.draw["end_at"], self._begin_captain_vote)
+        self.bump()
+
+    # ------------------------------------------------------------ kaptan seçimi
+    def _begin_captain_vote(self):
+        for t in self.teams:
+            if len(t.members) == 1:
+                t.captain = t.members[0]
+        if all(t.captain for t in self.teams):
+            return self._finish_captain_vote()
+        self.phase = "captain_vote"
+        self.cvote = {"votes": {t.id: {} for t in self.teams},
+                      "deadline": self.now() + CAPTAIN_VOTE_MS}
+        self._set_deadline(self.cvote["deadline"], self._finish_captain_vote)
+
+    def captain_vote(self, pid, index):
+        if self.phase != "captain_vote":
+            raise GameError("Şu anda kaptan oylaması yok.", 409)
+        team = self.team_of(pid)
+        if team is None or team.captain:
+            raise GameError("Takımının kaptanı zaten belli.", 409)
+        if not isinstance(index, int) or not 0 <= index < len(team.members):
+            raise GameError("Geçersiz aday.")
+        if team.members[index] == pid:
+            raise GameError("Kendine oy veremezsin, bir takım arkadaşını seç.")
+        votes = self.cvote["votes"][team.id]
+        if pid in votes:
+            raise GameError("Oyunu zaten verdin.", 409)
+        votes[pid] = index
+        if all(t.captain or len(self.cvote["votes"][t.id]) >= len(t.members) for t in self.teams):
+            self._finish_captain_vote()
+        self.bump()
+
+    def _finish_captain_vote(self):
+        results = []
+        for t in self.teams:
+            votes = self.cvote["votes"].get(t.id, {}) if self.cvote else {}
+            counts = [0] * len(t.members)
+            for idx in votes.values():
+                counts[idx] += 1
+            if t.captain and len(t.members) == 1:
+                method = "tek"
+            elif not votes:
+                t.captain = self.rng.choice(t.members)
+                method = "kura"
+            else:
+                best = max(counts)
+                tied = [t.members[i] for i, c in enumerate(counts) if c == best]
+                t.captain = self.rng.choice(tied)
+                method = "oy" if len(tied) == 1 else "esitlik"
+            cap_idx = t.members.index(t.captain)
+            cap_votes = counts[cap_idx]
+            t.members = [t.captain] + [m for m in t.members if m != t.captain]
+            results.append({"team": t.id, "captain": self.players[t.captain].name,
+                            "votes": cap_votes, "voters": len(votes), "method": method})
+            self._log(f"Takım {t.num} kaptanı: {self.players[t.captain].name}.", t)
+        self.cvote = None
         self.turn_order = list(range(len(self.teams)))
         self.rng.shuffle(self.turn_order)
         self.turn_ptr = 0
-        self._log(f"Oyun başladı! {len(self.teams)} takım kuruldu.")
-        self._begin_turn()
-        self.bump()
+        self._show_reveal(None, "captains", "Kaptanlar belli oldu!",
+                          "Takım sırası rastgele belirlendi. İlk zar birazdan!",
+                          CAPTAIN_REVEAL_MS, self._begin_turn,
+                          {"captains": results,
+                           "order": [self.teams[i].num for i in self.turn_order]})
 
     def back_to_lobby(self, pid):
         if pid != self.host:
@@ -641,12 +751,15 @@ class Room:
                 "is_captain": bool(my_team and my_team.captain == pid),
             },
             "players": [names[p] for p in self.join_order],
+            "team_count": self.effective_team_count() if self.phase == "lobby" else len(self.teams),
+            "team_count_auto": self.team_count is None,
+            "max_teams": min(len(TEAM_STYLES), max(1, len(self.players))),
             "player_count": len(self.players),
             "teams": [{
                 "id": t.id, "num": t.num, "name": t.name, "color": t.color,
                 "members": [names[m] for m in t.members],
                 "size": len(t.members),
-                "captain": names[t.captain],
+                "captain": names.get(t.captain),
                 "pos": t.pos, "shield": t.shield, "skip_next": t.skip_next,
                 "rank": rank[t.id], "dist": self.board[t.pos]["dist"],
             } for t in self.teams],
@@ -663,6 +776,19 @@ class Room:
             "move_remaining": self.move["remaining"] if self.move else 0,
             "last_route": self.last_route,
         }
+        out["draw"] = self.draw if self.phase in ("draw", "captain_vote") else None
+        if self.phase == "captain_vote" and self.cvote:
+            cv = {"deadline": self.cvote["deadline"],
+                  "teams": [{"team": t.id, "voted": len(self.cvote["votes"][t.id]),
+                             "total": len(t.members), "done": bool(t.captain)} for t in self.teams]}
+            if my_team and not my_team.captain:
+                mv = self.cvote["votes"][my_team.id].get(pid)
+                cv["mine"] = {"candidates": [{"index": i, "name": names[m], "me": m == pid}
+                                             for i, m in enumerate(my_team.members)],
+                              "my_vote": mv, "can_vote": mv is None}
+            out["captain_vote"] = cv
+        else:
+            out["captain_vote"] = None
         if self.question:
             qs = self.question
             q = self.questions[qs["qid"]]
